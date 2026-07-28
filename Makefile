@@ -1,0 +1,60 @@
+ASN1C     ?= asn1c
+ASN1C_DIR := asn1c
+SKELETONS := $(ASN1C_DIR)/skeletons
+PKIX_DIR  := $(ASN1C_DIR)/examples
+DIST      := dist
+TOOL      := ept
+
+PKIX_SOURCES := \
+	$(PKIX_DIR)/rfc3280-PKIX1Explicit88.asn1 \
+	$(PKIX_DIR)/rfc3280-PKIX1Implicit88.asn1
+
+PROFILE_ASN  ?= profile-3.4.1.asn
+ASN1_SOURCES := $(PROFILE_ASN) $(PKIX_SOURCES)
+
+.PHONY: all dist test clean distclean
+
+all: $(TOOL)
+
+# For every profile in testdata/: check ASN.1 constraints, then round-trip
+# DER -> XER -> DER and require byte-identity with the original.
+test: $(TOOL)
+	@status=0; tmp=$$(mktemp -d); \
+	for f in testdata/*.der; do \
+		if ! ./$(TOOL) -iber -onull -c "$$f" >/dev/null 2>&1; then \
+			echo "FAIL constraints: $$f"; status=1; continue; \
+		fi; \
+		./$(TOOL) -iber -oxer "$$f" > "$$tmp/rt.xml" 2>/dev/null && \
+		./$(TOOL) -ixer -oder "$$tmp/rt.xml" > "$$tmp/rt.der" 2>/dev/null && \
+		cmp -s "$$f" "$$tmp/rt.der" \
+			&& echo "PASS $$f" \
+			|| { echo "FAIL round-trip: $$f"; status=1; }; \
+	done; \
+	rm -rf "$$tmp"; exit $$status
+
+# The PKIX modules are not shipped in the asn1c repo; they are extracted
+# from the RFC text by the bundled script.
+$(PKIX_SOURCES): $(PKIX_DIR)/rfc3280.txt
+	cd $(PKIX_DIR) && perl crfc2asn1.pl rfc3280.txt
+
+dist: $(DIST)/converter-example.c
+
+$(DIST)/converter-example.c: $(ASN1_SOURCES)
+	mkdir -p $(DIST)
+	$(ASN1C) -S $(SKELETONS) -pdu=auto -fcompound-names -D $(DIST) $(ASN1_SOURCES)
+
+# ASN_PDU_COLLECTION: generated with -pdu=auto, so every PDU type is
+# selectable at runtime via `profile-tool -p <TypeName>`.
+# PDU=ProfileElement: the default type when no -p is given.
+# -idirafter (not -I.): PKIX generates Time.h, which would shadow the
+# system <time.h> on macOS's case-insensitive filesystem.
+$(TOOL): $(DIST)/converter-example.c
+	cd $(DIST) && cc -D_DARWIN_C_SOURCE -DASN_PDU_COLLECTION -DPDU=ProfileElement -idirafter . \
+		$$(ls *.c | grep -v '^converter-example\.c$$') converter-example.c \
+		-o ../$(TOOL) -lm
+
+clean:
+	rm -f $(TOOL)
+
+distclean: clean
+	rm -rf $(DIST)
