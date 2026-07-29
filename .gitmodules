@@ -2,3 +2,7 @@
 	path = asn1c
 	url = https://github.com/vlm/asn1c.git
 	ignore = untracked
+[submodule "asn1c-vn"]
+	path = asn1c-vn
+	url = ../asn1c-vn.git
+	branch = feat/ept-integration

@@ -41,7 +41,8 @@ dist: $(DIST)/converter-example.c
 
 # asn1c-vn adds ASN.1 value notation output (-ovn/-ovnc/-ovna). It is an addon
 # depending only on asn1c's runtime ABI; see $(VN_DIR)/contrib/README.md.
-VN_DIR ?= $(HOME)/git/waigel/asn1c-vn
+# Vendored as a submodule, like asn1c itself.
+VN_DIR   := asn1c-vn
 VN_PATCH := $(VN_DIR)/contrib/ept-vn.patch
 
 # The patch is applied right after generation, because -D $(DIST) rewrites
