@@ -39,18 +39,32 @@ $(PKIX_SOURCES): $(PKIX_DIR)/rfc3280.txt
 
 dist: $(DIST)/converter-example.c
 
-$(DIST)/converter-example.c: $(ASN1_SOURCES)
+# asn1c-vn adds ASN.1 value notation output (-ovn/-ovnc/-ovna). It is an addon
+# depending only on asn1c's runtime ABI; see $(VN_DIR)/contrib/README.md.
+VN_DIR ?= $(HOME)/git/waigel/asn1c-vn
+VN_PATCH := $(VN_DIR)/contrib/ept-vn.patch
+
+# The patch is applied right after generation, because -D $(DIST) rewrites
+# converter-example.c every time. -N keeps patch from prompting; if asn1c's
+# example ever changes enough that the hunks stop applying, the build fails
+# rather than silently dropping value notation support.
+$(DIST)/converter-example.c: $(ASN1_SOURCES) $(VN_PATCH)
 	mkdir -p $(DIST)
 	$(ASN1C) -S $(SKELETONS) -pdu=auto -fcompound-names -D $(DIST) $(ASN1_SOURCES)
+	patch -p1 -N -d $(DIST) < $(VN_PATCH)
 
 # ASN_PDU_COLLECTION: generated with -pdu=auto, so every PDU type is
 # selectable at runtime via `profile-tool -p <TypeName>`.
 # PDU=ProfileElement: the default type when no -p is given.
 # -idirafter (not -I.): PKIX generates Time.h, which would shadow the
 # system <time.h> on macOS's case-insensitive filesystem.
+# -I$(SKELETONS): asn1c copies only the skeletons this schema uses, so dist/
+# lacks some headers (RELATIVE-OID.h for one) that asn1c-vn needs.
 $(TOOL): $(DIST)/converter-example.c
-	cd $(DIST) && cc -D_DARWIN_C_SOURCE -DASN_PDU_COLLECTION -DPDU=ProfileElement -idirafter . \
+	cd $(DIST) && cc -D_DARWIN_C_SOURCE -DASN_PDU_COLLECTION -DPDU=ProfileElement \
+		-I$(abspath $(VN_DIR))/include -I$(abspath $(SKELETONS)) -idirafter . \
 		$$(ls *.c | grep -v '^converter-example\.c$$') converter-example.c \
+		$(abspath $(VN_DIR))/src/*.c \
 		-o ../$(TOOL) -lm
 
 clean:
