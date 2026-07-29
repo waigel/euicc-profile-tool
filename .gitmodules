@@ -5,4 +5,4 @@
 [submodule "asn1c-vn"]
 	path = asn1c-vn
 	url = ../asn1c-vn.git
-	branch = feat/ept-integration
+	branch = main
