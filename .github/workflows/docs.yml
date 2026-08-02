@@ -1,0 +1,145 @@
+# Builds the eUICC Profile Reference and publishes it.
+#
+# The reference documents the profile format, so it is built where the schema
+# is. Of its pages, 576 describe elements and 99 describe types, and all of
+# those come from profile-3.4.1.asn in this repository. The rule pages come
+# from saip-validator, which is checked out beside this one.
+#
+# The chain:
+#
+#   make dist        compiles the schema into C with asn1c
+#   vn-tree          walks asn1c's type descriptors, writes the tree as JSON
+#   asn1-docs        joins the tree, the module and the rules into Markdown
+#   astro build      renders it
+#
+# The tree is not stored in the repository. Storing it would remove two steps
+# and let the tree fall out of step with the schema without anyone noticing,
+# which is the failure this pipeline exists to prevent.
+name: docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "profile-3.4.1.asn"
+      - "asn1-docs.json"
+      - ".github/workflows/docs.yml"
+  # The rules live in another repository, so a change there cannot trigger this.
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * 1"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# A second run would race the first for the Pages deployment.
+concurrency:
+  group: docs
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # All three are checked out side by side, so that the paths in
+      # asn1-docs.json are the same here as on a workstation.
+      - name: Check out the schema and its toolchain
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          path: euicc-profile-tool
+
+      - name: Check out the rule set
+        uses: actions/checkout@v4
+        with:
+          repository: waigel/saip-validator
+          path: saip-validator
+
+      - name: Check out asn1-docs
+        uses: actions/checkout@v4
+        with:
+          repository: waigel/asn1-docs
+          path: asn1-docs
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y autoconf automake libtool bison flex
+
+      # asn1c has no release artifact, and the distribution package is older
+      # than the runtime ABI that asn1c-vn is written against, so it is built
+      # from the submodule.
+      - name: Cache the asn1c build
+        id: asn1c-cache
+        uses: actions/cache@v4
+        with:
+          path: euicc-profile-tool/asn1c
+          key: asn1c-${{ runner.os }}-${{ hashFiles('euicc-profile-tool/.gitmodules') }}
+
+      - name: Build asn1c
+        if: steps.asn1c-cache.outputs.cache-hit != 'true'
+        working-directory: euicc-profile-tool/asn1c
+        run: |
+          test -f configure || autoreconf -iv
+          ./configure
+          make -j"$(nproc)"
+
+      - name: Compile the schema
+        working-directory: euicc-profile-tool
+        run: make dist ASN1C="$PWD/asn1c/asn1c/asn1c"
+
+      # SKELDIR points at the generated directory rather than at an installed
+      # asn1c: that output already carries every skeleton header this schema
+      # uses, so nothing has to be installed system-wide.
+      - name: Write the element tree
+        working-directory: euicc-profile-tool
+        run: |
+          mkdir -p build
+          make -C asn1c-vn vn-tree \
+            SKELDIR="$PWD/dist" GEN_DIR="$PWD/dist" PDU=ProfileElement
+          ./asn1c-vn/vn-tree > build/tree.json
+          python3 -c "import json,sys; d=json.load(open('build/tree.json')); \
+            print(len(d['elements']), 'element paths'); sys.exit(0 if d['elements'] else 1)"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install lxml
+        run: python -m pip install --upgrade pip lxml
+
+      - name: Write the pages
+        working-directory: euicc-profile-tool
+        run: ../asn1-docs/bin/asn1-docs
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build the site
+        working-directory: euicc-profile-tool/docs-site
+        run: npm install && npm run build
+
+      # A build that renders an empty body still exits 0. Astro's content layer
+      # cache has done exactly that here, so the count is checked rather than
+      # assumed.
+      - name: Count the pages
+        working-directory: euicc-profile-tool
+        run: |
+          pages=$(find site -name index.html | wc -l)
+          echo "$pages pages"
+          test "$pages" -gt 500
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: euicc-profile-tool/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

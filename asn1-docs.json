@@ -1,0 +1,18 @@
+{
+  "title": "eUICC Profile Reference",
+  "version": "SAIP 3.4.1",
+  "description": "Element reference and business rules for eUICC profile packages, TCA SAIP 3.4.1.",
+  "site": "https://waigel.github.io",
+  "base": "/euicc-profile-tool",
+  "outDir": "../site",
+
+  "repo": "https://github.com/waigel/saip-validator/blob/main",
+  "linkRoot": "../saip-validator",
+
+  "tree": "build/tree.json",
+  "asn": "profile-3.4.1.asn",
+  "rules": "../saip-validator/rules",
+  "runTests": "../saip-validator/tests/run-tests",
+  "descriptions": "../saip-validator/descriptions.json",
+  "out": "docs-site"
+}
