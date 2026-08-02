@@ -130,6 +130,12 @@ jobs:
           echo "$pages pages"
           test "$pages" -gt 500
 
+      # The custom domain is also set in the Pages configuration. The file is
+      # written here as well, because a deployment from Actions replaces the
+      # whole site and a missing CNAME drops the domain.
+      - name: Name the custom domain
+        run: echo euicc.waigel.com > euicc-profile-tool/site/CNAME
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: euicc-profile-tool/site
