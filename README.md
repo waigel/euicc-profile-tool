@@ -1,23 +1,34 @@
 # euicc-profile-tool
 
-`ept` decodes, inspects and converts **eUICC profile packages** as defined by the
-Trusted Connectivity Alliance's *eUICC Profile Package: Interoperable Format
-Technical Specification* (SAIP), version 3.4.1.
+`ept` reads, converts and checks **eUICC profile packages**. The format is the
+Trusted Connectivity Alliance's *eUICC Profile Package: Interoperable Format*,
+version 3.4.1, which the industry calls SAIP.
 
-It converts profile packages between DER/BER, unaligned PER, XER (XML) and a
-human-readable text form — useful for inspecting what a profile actually
-contains, debugging profile generation, or hand-editing a profile as XML and
-re-encoding it.
+The tool converts a profile package between DER, BER, unaligned PER, XER and a
+text form that a person can read. Use it to see what a profile holds. Use it to
+find an error in a profile generator. Use it to edit a profile as XML and to
+encode the result again.
 
-The C codec is generated from the ASN.1 definitions
-([`profile-3.4.1.asn`](profile-3.4.1.asn), module `PEDefinitions`) with
-[asn1c](https://github.com/vlm/asn1c), which is included as a git submodule.
+asn1c generates the C codec from [`profile-3.4.1.asn`](profile-3.4.1.asn), module
+`PEDefinitions`. asn1c is a submodule of this repository.
+
+## Documentation
+
+**[eUICC Profile Reference](https://waigel.github.io/euicc-profile-tool/)**
+
+The reference gives one page for each element of the format. A page holds the
+type of the element, its size limit, its position in the tree, and the rules
+that constrain it.
+
+The reference is generated. The elements and the types come from the ASN.1
+module in this repository. The rules come from
+[saip-validator](https://github.com/waigel/saip-validator).
+[asn1-docs](https://github.com/waigel/asn1-docs) joins the two.
 
 ## Requirements
 
-- `asn1c` on your `PATH` (e.g. `brew install asn1c`, or build it from the
-  `asn1c/` submodule)
-- a C compiler, `make` and `perl`
+You need a C compiler, `make` and `perl`. You also need `asn1c`. Install it with
+`brew install asn1c`, or build it from the `asn1c/` submodule.
 
 ## Build
 
@@ -27,39 +38,46 @@ cd euicc-profile-tool
 make
 ```
 
-This runs two steps, which you can also invoke separately:
+The build has two steps. You can run each one alone:
 
-- `make dist` — generates the ASN.1 codec into `dist/` using asn1c
-  (`-pdu=auto -fcompound-names`, skeletons taken from the submodule). The
-  PKIX modules imported by `PEDefinitions` (`Certificate` from RFC 5280) are
-  not shipped in the asn1c repo; they are extracted from
-  `asn1c/examples/rfc3280.txt` automatically.
-- `make` — compiles the generated code plus the converter into `./ept`.
+- `make dist` writes the codec into `dist/` with asn1c. `PEDefinitions` imports
+  the PKIX modules, and the asn1c repository does not ship them, so the build
+  extracts `Certificate` from `asn1c/examples/rfc3280.txt`.
+- `make` compiles that code together with the converter into `./ept`.
 
-`make distclean` removes the binary and the generated `dist/` folder.
+To remove the binary and `dist/`, run `make distclean`.
 
-## Usage
+## Use
 
-A profile package is a sequence of `ProfileElement` PDUs, which is the
-default type. Common invocations (sample profiles live in
-[`testdata/`](testdata/)):
+A profile package is a sequence of `ProfileElement` values, and that is the
+default type. The examples use the sample profiles in [`testdata/`](testdata/).
+
+Read a DER profile package as text:
 
 ```sh
-# Dump a DER-encoded profile package as human-readable text
 ./ept -iber -otext "testdata/TS48 V7.0 eSIM_GTP_SAIP2.3_NoBERTLV.der"
+```
 
-# Convert DER -> XER (XML), edit, and encode back
+Convert DER to XER, and back after an edit:
+
+```sh
 ./ept -iber -oxer "testdata/TS48 V7.0 eSIM_GTP_SAIP2.3_NoBERTLV.der" > profile.xml
 ./ept -ixer -oder profile.xml > profile.der
+```
 
-# Validate a profile against the ASN.1 constraints without output
+Make sure that a profile obeys the ASN.1 constraints, without output:
+
+```sh
 ./ept -iber -onull -c profile.der
+```
 
-# Decode a different PDU type (see `-p list` for all available types)
+Read another type. For the list of types, run `-p list`:
+
+```sh
 ./ept -p UICCCapability -iber -otext capability.der
 ```
 
-Run `./ept -h` for the full option list.
+For every option, run `./ept -h`.
 
 ## Tests
 
@@ -67,40 +85,42 @@ Run `./ept -h` for the full option list.
 make test
 ```
 
-For every profile in `testdata/` this checks the ASN.1 constraints and
-round-trips it DER → XER → DER, requiring the re-encoded output to be
-byte-identical to the original. The test profiles are the [GSMA TS.48
-Generic eUICC Test Profiles](https://github.com/GSMATerminals/Generic-eUICC-Test-Profile-for-Device-Testing-Public)
-(v7.0, SAIP 2.3), together with GSMA's reference decodings in ASN.1 value
-notation (`*.txt`).
+For each profile in `testdata/`, the test does two things. It checks the ASN.1
+constraints. Then it converts the profile from DER to XER and back, and compares
+the result against the original byte for byte.
+
+The test profiles are the [GSMA TS.48 Generic eUICC Test
+Profiles](https://github.com/GSMATerminals/Generic-eUICC-Test-Profile-for-Device-Testing-Public),
+version 7.0, SAIP 2.3. The `*.txt` files beside them are GSMA's own decodings in
+ASN.1 value notation.
 
 ## Notes
 
-- The build uses `-idirafter` instead of `-I.` because the PKIX module
-  generates a `Time.h`, which would shadow the system `<time.h>` on
-  case-insensitive filesystems (macOS).
-- Build against a different spec revision with
-  `make PROFILE_ASN=profile-x.y.z.asn`.
+The build uses `-idirafter` and not `-I.`. The PKIX module produces a `Time.h`.
+On a case-insensitive filesystem, that header hides the system `<time.h>`.
 
-## License & attribution
+To build against another revision of the specification, run
+`make PROFILE_ASN=profile-x.y.z.asn`.
 
-This project's own code (Makefile, tooling, documentation) is licensed under
-the [MIT License](LICENSE). Third-party content is licensed separately:
+## Licence and attribution
 
-- The `PEDefinitions` ASN.1 module ([`profile-3.4.1.asn`](profile-3.4.1.asn))
-  is © [Trusted Connectivity
-  Alliance](https://trustedconnectivityalliance.org/) ltd., taken from the
-  public *eUICC Profile Package: Interoperable Format Technical Specification*
-  v3.4.1. It is not under an OSS license; per the specification's copyright
-  notice, "the information contained in this document may be used, disclosed
-  and reproduced without the prior written authorization of Trusted
-  Connectivity Alliance" (no warranty, see the IPR disclaimer in the
-  specification).
-- The test profiles in [`testdata/`](testdata/) (`*.der` and the `*.txt`
-  reference decodings) are taken from the [GSMA Generic eUICC Test Profile
-  for Device Testing
-  (TS.48)](https://github.com/GSMATerminals/Generic-eUICC-Test-Profile-for-Device-Testing-Public)
-  repository, © GSMA, licensed under the [Apache License
+The code of this project, its Makefile and its documentation are under the [MIT
+License](LICENSE). Three parts have their own terms:
+
+- The `PEDefinitions` module ([`profile-3.4.1.asn`](profile-3.4.1.asn)) is
+  © [Trusted Connectivity Alliance](https://trustedconnectivityalliance.org/)
+  ltd. It comes from the public specification and is not under an open source
+  licence. Its copyright notice states:
+
+  > the information contained in this document may be used, disclosed and
+  > reproduced without the prior written authorization of Trusted Connectivity
+  > Alliance
+
+  The specification carries no warranty. Read its IPR disclaimer.
+- The profiles in [`testdata/`](testdata/), both the `*.der` files and the
+  `*.txt` decodings, are © GSMA. They come from the [TS.48
+  repository](https://github.com/GSMATerminals/Generic-eUICC-Test-Profile-for-Device-Testing-Public)
+  under the [Apache License
   2.0](https://github.com/GSMATerminals/Generic-eUICC-Test-Profile-for-Device-Testing-Public/blob/master/LICENSE).
-- ASN.1 code generation and runtime skeletons by
-  [asn1c](https://github.com/vlm/asn1c) (Lev Walkin), BSD-licensed.
+- The code generator and the runtime skeletons are
+  [asn1c](https://github.com/vlm/asn1c) by Lev Walkin, under a BSD licence.
