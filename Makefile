@@ -49,9 +49,18 @@ VN_PATCH := $(VN_DIR)/contrib/ept-vn.patch
 # converter-example.c every time. -N keeps patch from prompting; if asn1c's
 # example ever changes enough that the hunks stop applying, the build fails
 # rather than silently dropping value notation support.
+#
+# -fwide-types generates INTEGER_t instead of "long" for an unconstrained
+# INTEGER. euicc-rsp needs it: a certificate serial number may run to
+# twenty octets (RFC 5280 section 4.1.2.2) and real eUICC certificates use
+# more than the eight a long holds, so without it their own certificates
+# do not decode. This module has to carry the same flag rather than merely
+# tolerate it -- euicc-tools compiles one copy of the code both dists
+# generate and checks them against each other on every build
+# (tools/check-codec-agreement), which a flag set on one side only fails.
 $(DIST)/converter-example.c: $(ASN1_SOURCES) $(VN_PATCH)
 	mkdir -p $(DIST)
-	$(ASN1C) -S $(SKELETONS) -pdu=auto -fcompound-names -D $(DIST) $(ASN1_SOURCES)
+	$(ASN1C) -S $(SKELETONS) -pdu=auto -fcompound-names -fwide-types -D $(DIST) $(ASN1_SOURCES)
 	patch -p1 -N -d $(DIST) < $(VN_PATCH)
 
 # ASN_PDU_COLLECTION: generated with -pdu=auto, so every PDU type is
